@@ -116,6 +116,40 @@ public class CoupleCarrom extends JFrame {
             return null;
         }
 
+        private boolean isQueenPocketedAndCovered() {
+            Coin queen = getQueenCoin();
+            return queen != null && queen.inPocket && !queenNeedsCover;
+        }
+
+        private boolean hasClearedAllOwnCoins(String coinType) {
+            for (Coin c : coins) {
+                if (coinType.equals(c.type) && !c.inPocket) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Returns "GIRL" if Girl won, "BOY" if Boy won, or null if nobody won yet
+        private String getWinnerBySweep() {
+            if (!isQueenPocketedAndCovered()) {
+                return null;
+            }
+            boolean girlClearedAll = hasClearedAllOwnCoins("GIRL");
+            boolean boyClearedAll = hasClearedAllOwnCoins("BOY");
+
+            if (girlClearedAll && !boyClearedAll) {
+                return "GIRL";
+            }
+            if (boyClearedAll && !girlClearedAll) {
+                return "BOY";
+            }
+            if (girlClearedAll && boyClearedAll) {
+                return (girlScore >= boyScore) ? "GIRL" : "BOY";
+            }
+            return null;
+        }
+
         private void placeCoinAtFreeSpot(Coin target, float preferredX, float preferredY) {
             float tx = preferredX;
             float ty = preferredY;
@@ -287,18 +321,34 @@ public class CoupleCarrom extends JFrame {
             }
         }
 
-        private void showGameOverDialog() {
+        private void triggerWin(String winnerSide) {
+            gameOver = true;
+            strikerVX = 0;
+            strikerVY = 0;
+
+            String winnerName = "GIRL".equals(winnerSide) ? girlName : boyName;
+            statusMessage = winnerName + " WINS! (All own disks + Queen pocketed)";
+            showGameOverDialog(winnerSide);
+        }
+
+        private void showGameOverDialog(String forcedWinnerSide) {
             if (winnerDialogShown) return;
             winnerDialogShown = true;
 
             String resultTitle;
             String resultBody;
 
-            if (girlScore > boyScore) {
-                resultTitle = "Winner: " + girlName + "!";
+            if ("GIRL".equals(forcedWinnerSide)) {
+                resultTitle = girlName + " WINS!";
+                resultBody = girlName + " wins by pocketing all Pink disks and the Gold Queen (" + girlScore + " pts vs " + boyName + "'s " + boyScore + " pts)!";
+            } else if ("BOY".equals(forcedWinnerSide)) {
+                resultTitle = boyName + " WINS!";
+                resultBody = boyName + " wins by pocketing all Blue disks and the Gold Queen (" + boyScore + " pts vs " + girlName + "'s " + girlScore + " pts)!";
+            } else if (girlScore > boyScore) {
+                resultTitle = girlName + " WINS!";
                 resultBody = girlName + " wins with " + girlScore + " points vs " + boyName + "'s " + boyScore + " points!";
             } else if (boyScore > girlScore) {
-                resultTitle = "Winner: " + boyName + "!";
+                resultTitle = boyName + " WINS!";
                 resultBody = boyName + " wins with " + boyScore + " points vs " + girlName + "'s " + girlScore + " points!";
             } else {
                 resultTitle = "It's a Tie!";
@@ -529,11 +579,14 @@ public class CoupleCarrom extends JFrame {
                     statusMessage = "Cover Gold before final disk! Gold back to center.";
                 }
 
-                if (areAllCoinsPocketed()) {
+                String sweepWinner = getWinnerBySweep();
+                if (sweepWinner != null) {
+                    triggerWin(sweepWinner);
+                } else if (areAllCoinsPocketed()) {
                     gameOver = true;
                     strikerVX = 0;
                     strikerVY = 0;
-                    showGameOverDialog();
+                    showGameOverDialog(null);
                 } else {
                     resetStriker();
                 }
@@ -734,7 +787,7 @@ public class CoupleCarrom extends JFrame {
 
             g2d.setColor(new Color(107, 114, 128));
             g2d.setFont(new Font("SansSerif", Font.PLAIN, 11));
-            g2d.drawString("Pink = Girl, Blue = Boy, Gold = Queen (needs own disk next)", 86, 598);
+            g2d.drawString("Pot all own disks + Queen to win instantly!", 135, 598);
         }
 
         // --- Mouse Click / Drag Mechanics for Baseline Move, Sliding & Shooting ---
