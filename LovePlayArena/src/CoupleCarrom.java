@@ -35,13 +35,9 @@ public class CoupleCarrom extends JFrame {
         private boolean queenPocketedThisTurn = false;
         private boolean strikerPocketedThisTurn = false;
 
-        // Queen cover tracking
+        // Queen cover tracking (Boy must pot Blue, Girl must pot Pink next)
         private boolean queenNeedsCover = false;
         private boolean queenOwnerIsGirl = true;
-
-        // Coins pocketed while Gold Queen is still on board (must pot & cover Gold first)
-        private List<Coin> pendingGirlCoinsBeforeGold = new ArrayList<>();
-        private List<Coin> pendingBoyCoinsBeforeGold = new ArrayList<>();
 
         private boolean gameOver = false;
         private boolean winnerDialogShown = false;
@@ -82,8 +78,6 @@ public class CoupleCarrom extends JFrame {
 
         private void initBoard() {
             coins.clear();
-            pendingGirlCoinsBeforeGold.clear();
-            pendingBoyCoinsBeforeGold.clear();
 
             // Center Queen (Gold)
             coins.add(new Coin(250, 250, "QUEEN"));
@@ -122,47 +116,6 @@ public class CoupleCarrom extends JFrame {
             return null;
         }
 
-        private boolean isQueenStillOnBoard() {
-            Coin queen = getQueenCoin();
-            return queen != null && !queen.inPocket;
-        }
-
-        private boolean canPlaceStrikerAt(float tx, float ty) {
-            for (Coin c : coins) {
-                if (!c.inPocket) {
-                    float minDist = STRIKER_RADIUS + c.radius + 1.5f;
-                    if (Math.hypot(tx - c.x, ty - c.y) < minDist) {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-
-        private float resolveValidStrikerX(float desiredX, float baseY, float currentFallbackX) {
-            float clamped = clampStrikerX(desiredX);
-            if (canPlaceStrikerAt(clamped, baseY)) {
-                return clamped;
-            }
-
-            float minX = BASELINE_LEFT + STRIKER_RADIUS;
-            float maxX = BASELINE_RIGHT - STRIKER_RADIUS;
-
-            // Search outward left/right from desiredX for closest valid spot on baseline
-            for (float offset = 2f; offset <= (maxX - minX); offset += 2f) {
-                float rightCandidate = clamped + offset;
-                if (rightCandidate <= maxX && canPlaceStrikerAt(rightCandidate, baseY)) {
-                    return rightCandidate;
-                }
-                float leftCandidate = clamped - offset;
-                if (leftCandidate >= minX && canPlaceStrikerAt(leftCandidate, baseY)) {
-                    return leftCandidate;
-                }
-            }
-
-            return canPlaceStrikerAt(currentFallbackX, baseY) ? currentFallbackX : clamped;
-        }
-
         private void placeCoinAtFreeSpot(Coin target, float preferredX, float preferredY) {
             float tx = preferredX;
             float ty = preferredY;
@@ -179,8 +132,8 @@ public class CoupleCarrom extends JFrame {
             }
 
             if (blocked) {
-                for (int r = 10; r <= 80; r += 6) {
-                    for (int deg = 0; deg < 360; deg += 20) {
+                for (int r = 8; r <= 90; r += 5) {
+                    for (int deg = 0; deg < 360; deg += 15) {
                         double rad = Math.toRadians(deg);
                         float cx = (float) (preferredX + r * Math.cos(rad));
                         float cy = (float) (preferredY + r * Math.sin(rad));
@@ -220,22 +173,49 @@ public class CoupleCarrom extends JFrame {
             placeCoinAtFreeSpot(queen, 250f, 250f);
         }
 
-        private void restorePendingCoins(List<Coin> pendingList, float baseY) {
-            for (Coin c : pendingList) {
-                placeCoinAtFreeSpot(c, 250f, baseY);
-            }
-            pendingList.clear();
-        }
-
-        private void confirmPendingCoins(boolean forGirl) {
-            List<Coin> list = forGirl ? pendingGirlCoinsBeforeGold : pendingBoyCoinsBeforeGold;
-            for (Coin c : list) {
-                if (c.inPocket) {
-                    if (forGirl) girlScore += 10;
-                    else boyScore += 10;
+        private void returnPocketedCoinToBoard(String coinType) {
+            for (Coin c : coins) {
+                if (c.inPocket && coinType.equals(c.type)) {
+                    float baseY = "GIRL".equals(coinType) ? TOP_BASELINE_Y : BOTTOM_BASELINE_Y;
+                    placeCoinAtFreeSpot(c, 250f, baseY);
+                    break;
                 }
             }
-            list.clear();
+        }
+
+        private boolean canPlaceStrikerAt(float tx, float ty) {
+            for (Coin c : coins) {
+                if (!c.inPocket) {
+                    float minDist = STRIKER_RADIUS + c.radius + 1.5f;
+                    if (Math.hypot(tx - c.x, ty - c.y) < minDist) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private float resolveValidStrikerX(float desiredX, float baseY, float currentFallbackX) {
+            float clamped = clampStrikerX(desiredX);
+            if (canPlaceStrikerAt(clamped, baseY)) {
+                return clamped;
+            }
+
+            float minX = BASELINE_LEFT + STRIKER_RADIUS;
+            float maxX = BASELINE_RIGHT - STRIKER_RADIUS;
+
+            for (float offset = 2f; offset <= (maxX - minX); offset += 2f) {
+                float rightCandidate = clamped + offset;
+                if (rightCandidate <= maxX && canPlaceStrikerAt(rightCandidate, baseY)) {
+                    return rightCandidate;
+                }
+                float leftCandidate = clamped - offset;
+                if (leftCandidate >= minX && canPlaceStrikerAt(leftCandidate, baseY)) {
+                    return leftCandidate;
+                }
+            }
+
+            return canPlaceStrikerAt(currentFallbackX, baseY) ? currentFallbackX : clamped;
         }
 
         private float getCurrentBaselineY() {
@@ -294,8 +274,14 @@ public class CoupleCarrom extends JFrame {
                     strikerVY = 0;
                     strikerX = -100;
                     strikerY = -100;
-                    if (isGirlTurn) girlScore = Math.max(0, girlScore - 10);
-                    else boyScore = Math.max(0, boyScore - 10);
+
+                    if (isGirlTurn) {
+                        girlScore = Math.max(0, girlScore - 10);
+                        returnPocketedCoinToBoard("GIRL");
+                    } else {
+                        boyScore = Math.max(0, boyScore - 10);
+                        returnPocketedCoinToBoard("BOY");
+                    }
                     break;
                 }
             }
@@ -492,16 +478,13 @@ public class CoupleCarrom extends JFrame {
                         else boyScore = Math.max(0, boyScore - 30);
                         returnQueenToCenter();
                     }
-                    restorePendingCoins(pendingGirlCoinsBeforeGold, TOP_BASELINE_Y);
-                    restorePendingCoins(pendingBoyCoinsBeforeGold, BOTTOM_BASELINE_Y);
                     isGirlTurn = !isGirlTurn;
                     String nextPlayer = isGirlTurn ? girlName : boyName;
                     statusMessage = "Striker foul (-10 pts)! Turn passed to " + nextPlayer + ".";
                 } else if (queenNeedsCover && isGirlTurn == queenOwnerIsGirl) {
                     if (ownCoinPocketedThisTurn) {
                         queenNeedsCover = false;
-                        confirmPendingCoins(queenOwnerIsGirl);
-                        statusMessage = "Gold covered! Your coins now count! Extra chance for " + currentPlayer + "!";
+                        statusMessage = "Gold covered! Extra chance for " + currentPlayer + "!";
                         if (opponentCoinPocketedThisTurn) {
                             isGirlTurn = !isGirlTurn;
                             String nextPlayer = isGirlTurn ? girlName : boyName;
@@ -512,51 +495,38 @@ public class CoupleCarrom extends JFrame {
                         if (queenOwnerIsGirl) girlScore = Math.max(0, girlScore - 30);
                         else boyScore = Math.max(0, boyScore - 30);
                         returnQueenToCenter();
-                        restorePendingCoins(pendingGirlCoinsBeforeGold, TOP_BASELINE_Y);
-                        restorePendingCoins(pendingBoyCoinsBeforeGold, BOTTOM_BASELINE_Y);
                         isGirlTurn = !isGirlTurn;
-                        statusMessage = "No cover! Gold & coins returned. Turn passed.";
+                        String nextPlayer = isGirlTurn ? girlName : boyName;
+                        statusMessage = "Didn't pot own disk! Gold back to center. Turn: " + nextPlayer;
                     }
                 } else if (queenPocketedThisTurn) {
                     if (ownCoinPocketedThisTurn) {
                         queenNeedsCover = false;
-                        confirmPendingCoins(isGirlTurn);
-                        statusMessage = "Gold (+30) & own coin pocketed! Extra chance for " + currentPlayer + "!";
+                        statusMessage = "Gold (+30) & own disk pocketed! Extra chance for " + currentPlayer + "!";
                     } else {
                         queenNeedsCover = true;
                         queenOwnerIsGirl = isGirlTurn;
-                        statusMessage = "Gold (+30)! Pocket your own coin now to cover Gold!";
+                        String reqColor = isGirlTurn ? "Pink" : "Blue";
+                        statusMessage = "Gold (+30)! " + currentPlayer + " must pot a " + reqColor + " disk next!";
                     }
                 } else if (opponentCoinPocketedThisTurn) {
-                    if (isQueenStillOnBoard()) {
-                        restorePendingCoins(pendingGirlCoinsBeforeGold, TOP_BASELINE_Y);
-                        restorePendingCoins(pendingBoyCoinsBeforeGold, BOTTOM_BASELINE_Y);
-                    }
                     isGirlTurn = !isGirlTurn;
                     String nextPlayer = isGirlTurn ? girlName : boyName;
-                    statusMessage = "Opponent coin pocketed! +10 to " + nextPlayer + " & turn passed.";
+                    statusMessage = "Opponent disk pocketed! +10 to " + nextPlayer + " & turn passed.";
                 } else if (ownCoinPocketedThisTurn) {
-                    if (isQueenStillOnBoard()) {
-                        statusMessage = "Pot Gold first! Your coin stays until Gold is potted & covered.";
-                        isGirlTurn = !isGirlTurn;
-                    } else {
-                        statusMessage = "+10 pts! " + currentPlayer + " gets an extra chance!";
-                    }
+                    statusMessage = "+10 pts! " + currentPlayer + " gets another chance!";
                 } else {
-                    if (isQueenStillOnBoard()) {
-                        restorePendingCoins(pendingGirlCoinsBeforeGold, TOP_BASELINE_Y);
-                        restorePendingCoins(pendingBoyCoinsBeforeGold, BOTTOM_BASELINE_Y);
-                    }
                     isGirlTurn = !isGirlTurn;
                     statusMessage = "";
                 }
 
+                // Queen must be covered before ending the game
                 if (areAllCoinsPocketed() && queenNeedsCover) {
                     queenNeedsCover = false;
                     if (queenOwnerIsGirl) girlScore = Math.max(0, girlScore - 30);
                     else boyScore = Math.max(0, boyScore - 30);
                     returnQueenToCenter();
-                    statusMessage = "Cover Gold before final coin! Gold back to center.";
+                    statusMessage = "Cover Gold before final disk! Gold back to center.";
                 }
 
                 if (areAllCoinsPocketed()) {
@@ -581,26 +551,14 @@ public class CoupleCarrom extends JFrame {
                     coin.vy = 0;
 
                     if (coin.type.equals("GIRL")) {
-                        if (!isQueenStillOnBoard() || queenPocketedThisTurn || (queenNeedsCover && queenOwnerIsGirl)) {
-                            girlScore += 10;
-                        } else {
-                            if (!pendingGirlCoinsBeforeGold.contains(coin)) {
-                                pendingGirlCoinsBeforeGold.add(coin);
-                            }
-                        }
+                        girlScore += 10;
                         if (isGirlTurn) {
                             ownCoinPocketedThisTurn = true;
                         } else {
                             opponentCoinPocketedThisTurn = true;
                         }
                     } else if (coin.type.equals("BOY")) {
-                        if (!isQueenStillOnBoard() || queenPocketedThisTurn || (queenNeedsCover && !queenOwnerIsGirl)) {
-                            boyScore += 10;
-                        } else {
-                            if (!pendingBoyCoinsBeforeGold.contains(coin)) {
-                                pendingBoyCoinsBeforeGold.add(coin);
-                            }
-                        }
+                        boyScore += 10;
                         if (!isGirlTurn) {
                             ownCoinPocketedThisTurn = true;
                         } else {
@@ -776,7 +734,7 @@ public class CoupleCarrom extends JFrame {
 
             g2d.setColor(new Color(107, 114, 128));
             g2d.setFont(new Font("SansSerif", Font.PLAIN, 11));
-            g2d.drawString("Striker cannot be placed over a coin on the baseline", 112, 598);
+            g2d.drawString("Pink = Girl, Blue = Boy, Gold = Queen (needs own disk next)", 86, 598);
         }
 
         // --- Mouse Click / Drag Mechanics for Baseline Move, Sliding & Shooting ---
@@ -874,7 +832,6 @@ public class CoupleCarrom extends JFrame {
                     strikerY = baseY;
                     repaint();
                 } else {
-                    // Step past blocking coin if free space is just beyond it
                     float shifted = resolveValidStrikerX(targetX - step, baseY, strikerX);
                     if (canPlaceStrikerAt(shifted, baseY)) {
                         strikerX = shifted;
