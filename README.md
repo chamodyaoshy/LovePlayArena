@@ -1,5 +1,5 @@
 # 💖 LovePlay Arena
-ll
+l
 A fun, interactive Java Swing desktop application featuring 4 romantic mini-games designed for couples!
 
 # 🎮 Included Games
